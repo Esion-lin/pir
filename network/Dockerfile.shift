@@ -1,0 +1,18 @@
+# Build from the pinned base image with the original three TCP baselines.
+FROM direct-pir:tc-v1 AS dev
+COPY *.apk /devpkgs/
+RUN apk add --no-network /devpkgs/*.apk
+WORKDIR /src/network
+COPY *.hpp /src/
+COPY wire.go shift.go shift.cpp ./
+COPY shift_check.cpp /src/
+RUN set -ex; g++ -std=c++17 -march=native -O3 -Wall -Wextra ../shift_check.cpp -lcrypto -o /tmp/check; \
+    /tmp/check > /tmp/check.txt; cat /tmp/check.txt; \
+    g++ -std=c++17 -march=native -O3 -fPIC -c shift.cpp -o /tmp/shift.o; \
+    ar rcs /tmp/libshift.a /tmp/shift.o; \
+    CGO_ENABLED=1 GOMAXPROCS=2 CGO_LDFLAGS="-L/tmp -lshift -lstdc++ -lcrypto" \
+    go build -trimpath -ldflags=-extldflags=-Wl,-z,stack-size=2097152 -o /tmp/shift wire.go shift.go; \
+    go version; g++ --version
+FROM direct-pir:tc-v1
+COPY --from=dev /tmp/shift /tmp/check /tmp/check.txt /opt/pir/
+RUN sha256sum shift check >> toolchain.txt

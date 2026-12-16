@@ -1,0 +1,24 @@
+# Build from the pinned base image with the original three TCP baselines.
+FROM direct-pir:shift-v2 AS dev
+COPY *.apk /devpkgs/
+RUN apk add --no-network /devpkgs/*.apk
+WORKDIR /src/network
+COPY *.hpp /src/
+COPY wire.go refresh.go refresh.cpp shift.go shift.cpp ./
+COPY refresh_check.cpp /src/
+RUN set -ex; g++ -std=c++17 -march=native -O3 -Wall -Wextra ../refresh_check.cpp -lcrypto -o /tmp/refresh-check; \
+    /tmp/refresh-check > /tmp/refresh-check.txt; cat /tmp/refresh-check.txt; \
+    g++ -std=c++17 -march=native -O3 -fPIC -c refresh.cpp -o /tmp/refresh.o; \
+    ar rcs /tmp/librefresh.a /tmp/refresh.o; \
+    sed '/c := newClient()/a defer diagnostics(c)' wire.go > instrumented.go; \
+    CGO_ENABLED=1 GOMAXPROCS=2 CGO_LDFLAGS="-L/tmp -lrefresh -lstdc++ -lcrypto" \
+    go build -trimpath -ldflags=-extldflags=-Wl,-z,stack-size=2097152 -o /tmp/refresh instrumented.go refresh.go; \
+    sed -i 's/rounds<=128/rounds<=511/' shift.go; \
+    g++ -std=c++17 -march=native -O3 -fPIC -c shift.cpp -o /tmp/extended.o; \
+    ar rcs /tmp/libextended.a /tmp/extended.o; \
+    CGO_ENABLED=1 GOMAXPROCS=2 CGO_LDFLAGS="-L/tmp -lextended -lstdc++ -lcrypto" \
+    go build -trimpath -ldflags=-extldflags=-Wl,-z,stack-size=2097152 -o /tmp/extended wire.go shift.go; \
+    go version; g++ --version
+FROM direct-pir:shift-v2
+COPY --from=dev /tmp/extended /tmp/refresh /tmp/refresh-check /tmp/refresh-check.txt /opt/pir/
+RUN sha256sum extended refresh refresh-check >> toolchain.txt

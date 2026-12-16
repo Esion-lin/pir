@@ -1,0 +1,12 @@
+# Offline runner. Context contains a verified Alpine minirootfs, signed apks
+# and the four Linux binaries from build.sh. See README.md.
+FROM scratch
+ADD alpine.tar.gz /
+COPY apks/ /pkg/
+RUN apk add --no-network /pkg/*.apk
+COPY --chmod=0755 bin/ /opt/pir/
+COPY toolchain.txt /opt/pir/toolchain.txt
+WORKDIR /opt/pir
+RUN tail -n 4 toolchain.txt | sha256sum -c - && tc -V
+ENV LC_ALL=C GOMAXPROCS=1
+CMD ["sleep","infinity"]

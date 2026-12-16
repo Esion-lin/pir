@@ -1,0 +1,17 @@
+FROM direct-pir:slice-v1 AS dev
+COPY *.apk /devpkgs/
+RUN apk add --no-network /devpkgs/*.apk
+WORKDIR /src
+COPY *.hpp slice_setup.cpp serial_batch.inc ./
+# Compile a second instance of the same client, replacing only Batch.
+RUN set -ex; sed -e 's/^namespace slice {/namespace serial {/' \
+    -e '/^struct Batch {/,/^};/c#include "serial_batch.inc"' slice.hpp > serial.hpp; \
+    grep -q 'include "serial_batch.inc"' serial.hpp; \
+    g++ -std=c++17 -march=native -O3 -Wall -Wextra slice_setup.cpp -lcrypto -o /tmp/setup; \
+    ldd /tmp/setup; sha256sum /tmp/setup
+FROM scratch
+COPY --from=dev /lib/ld-musl-x86_64.so.1 /lib/ld-musl-x86_64.so.1
+COPY --from=dev /usr/lib/libgcc_s.so.1 /usr/lib/libstdc++.so.6 /usr/lib/libcrypto.so.3 /usr/lib/
+COPY --from=dev /tmp/setup /setup
+USER 65534:65534
+ENTRYPOINT ["/setup"]

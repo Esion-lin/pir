@@ -1,0 +1,8 @@
+**
+!experiment/
+!experiment/*.hpp
+!experiment/network/
+!experiment/network/*.cpp
+!experiment/network/*.go
+!experiment/network/*.sh
+!experiment/network/*.cmake

@@ -1,0 +1,19 @@
+# Build from the pinned base image with the original three TCP baselines.
+FROM direct-pir:refresh-v1 AS dev
+COPY *.apk /devpkgs/
+RUN apk add --no-network /devpkgs/*.apk
+WORKDIR /src/network
+COPY *.hpp /src/
+COPY wire.go slice.go slice.cpp ./
+COPY slice_check.cpp /src/
+RUN set -ex; g++ -std=c++17 -march=native -O3 -Wall -Wextra ../slice_check.cpp -lcrypto -o /tmp/slice-check; \
+    /tmp/slice-check > /tmp/slice-check.txt; cat /tmp/slice-check.txt; \
+    g++ -std=c++17 -march=native -O3 -fPIC -c slice.cpp -o /tmp/slice.o; \
+    ar rcs /tmp/libslice.a /tmp/slice.o; \
+    sed '/c := newClient()/a defer diagnostics(c)' wire.go > instrumented.go; \
+    CGO_ENABLED=1 GOMAXPROCS=2 CGO_LDFLAGS="-L/tmp -lslice -lstdc++ -lcrypto" \
+    go build -trimpath -ldflags=-extldflags=-Wl,-z,stack-size=2097152 -o /tmp/slice instrumented.go slice.go; \
+    go version; g++ --version
+FROM direct-pir:refresh-v1
+COPY --from=dev /tmp/slice /tmp/slice-check /tmp/slice-check.txt /opt/pir/
+RUN sha256sum slice slice-check >> toolchain.txt
